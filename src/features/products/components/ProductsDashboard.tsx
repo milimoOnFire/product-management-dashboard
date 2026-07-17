@@ -2,6 +2,7 @@ use client';
 
 import { useCallback, useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { ErrorMessage } from '@/components/ui/ErrorMessage';
 import { Modal } from '@/components/ui/Modal';
 import { useProductFilters } from '../hooks/useProductFilters';
@@ -31,6 +32,7 @@ export function ProductsDashboard() {
 
   const [modalMode, setModalMode] = useState<ModalMode>(null);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  const [deletingProduct, setDeletingProduct] = useState<Product | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -51,6 +53,10 @@ export function ProductsDashboard() {
     setFormError(null);
     setEditingProduct(product);
     setModalMode('edit');
+  }, []);
+
+  const requestDelete = useCallback((product: Product) => {
+    setDeletingProduct(product);
   }, []);
 
   const closeModal = useCallback(() => {
@@ -78,23 +84,19 @@ export function ProductsDashboard() {
     }
   };
 
-  const handleDelete = useCallback(
-    async (product: Product) => {
-      const confirmed = window.confirm(
-        `Delete "${product.name}" (${product.sku})? This cannot be undone.`,
+  const confirmDelete = async () => {
+    if (!deletingProduct) return;
+    const product = deletingProduct;
+    setDeletingProduct(null);
+    try {
+      await deleteMutation.mutateAsync(product.id);
+      showToast(`"${product.name}" deleted`);
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Failed to delete product',
       );
-      if (!confirmed) return;
-      try {
-        await deleteMutation.mutateAsync(product.id);
-        showToast(`"${product.name}" deleted`);
-      } catch (err) {
-        showToast(
-          err instanceof Error ? err.message : 'Failed to delete product',
-        );
-      }
-    },
-    [deleteMutation, showToast],
-  );
+    }
+  };
 
   const deletingId = deleteMutation.isPending ? deleteMutation.variables : null;
   const updatingId = updateMutation.isPending
@@ -109,7 +111,7 @@ export function ProductsDashboard() {
             Product Management
           </h1>
           <p className="mt-1.5 text-[0.95rem] text-slate-500">
-            Manage your catalog with search, filters, and forms
+            Manage your catalog with search, filters, and real-time updates
           </p>
         </div>
         <Button variant="primary" onClick={openCreate}>
@@ -144,7 +146,7 @@ export function ProductsDashboard() {
               isLoading={isLoading}
               isFetching={isFetching}
               onEdit={openEdit}
-              onDelete={handleDelete}
+              onDelete={requestDelete}
               deletingId={deletingId}
               updatingId={updatingId}
             />
@@ -176,6 +178,16 @@ export function ProductsDashboard() {
             serverError={formError}
           />
         </Modal>
+      )}
+
+      {deletingProduct && (
+        <ConfirmDialog
+          title="Delete product"
+          message={`Delete "${deletingProduct.name}" (${deletingProduct.sku})? This cannot be undone.`}
+          isPending={deleteMutation.isPending}
+          onConfirm={confirmDelete}
+          onCancel={() => setDeletingProduct(null)}
+        />
       )}
 
       {toast && (
