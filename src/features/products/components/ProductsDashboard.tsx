@@ -1,17 +1,23 @@
-'use client';
+use client';
 
 import { useCallback, useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { ErrorMessage } from '@/components/ui/ErrorMessage';
-import { Pagination } from '@/components/ui/Pagination';
+import { Modal } from '@/components/ui/Modal';
 import { useProductFilters } from '../hooks/useProductFilters';
 import {
+  useCreateProductMutation,
   useDeleteProductMutation,
   useProductsQuery,
+  useUpdateProductMutation,
 } from '../hooks/useProducts';
-import type { Product } from '../types';
+import type { Product, ProductInput } from '../types';
+import { Pagination } from '@/components/ui/Pagination';
 import { ProductFilters } from './ProductFilters';
+import { ProductForm } from './ProductForm';
 import { ProductTable } from './ProductTable';
+
+type ModalMode = 'create' | 'edit' | null;
 
 export function ProductsDashboard() {
   const { filters, updateFilters, resetFilters } = useProductFilters();
@@ -19,8 +25,13 @@ export function ProductsDashboard() {
   const { data, isLoading, isFetching, isError, error, refetch } =
     useProductsQuery(filters);
 
+  const createMutation = useCreateProductMutation();
+  const updateMutation = useUpdateProductMutation();
   const deleteMutation = useDeleteProductMutation();
 
+  const [modalMode, setModalMode] = useState<ModalMode>(null);
+  const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -30,12 +41,42 @@ export function ProductsDashboard() {
     toastTimer.current = setTimeout(() => setToast(null), 3500);
   }, []);
 
-  const openEdit = useCallback(
-    (_product: Product) => {
-      showToast('Edit form coming next');
-    },
-    [showToast],
-  );
+  const openCreate = useCallback(() => {
+    setFormError(null);
+    setEditingProduct(null);
+    setModalMode('create');
+  }, []);
+
+  const openEdit = useCallback((product: Product) => {
+    setFormError(null);
+    setEditingProduct(product);
+    setModalMode('edit');
+  }, []);
+
+  const closeModal = useCallback(() => {
+    setModalMode(null);
+    setEditingProduct(null);
+    setFormError(null);
+  }, []);
+
+  const handleFormSubmit = async (input: ProductInput) => {
+    setFormError(null);
+    try {
+      if (modalMode === 'edit' && editingProduct) {
+        await updateMutation.mutateAsync({ id: editingProduct.id, input });
+        showToast(`"${input.name}" updated successfully`);
+      } else {
+        await createMutation.mutateAsync(input);
+        showToast(`"${input.name}" created successfully`);
+        updateFilters({ page: 1 });
+      }
+      closeModal();
+    } catch (err) {
+      setFormError(
+        err instanceof Error ? err.message : 'Failed to save product',
+      );
+    }
+  };
 
   const handleDelete = useCallback(
     async (product: Product) => {
@@ -56,6 +97,9 @@ export function ProductsDashboard() {
   );
 
   const deletingId = deleteMutation.isPending ? deleteMutation.variables : null;
+  const updatingId = updateMutation.isPending
+    ? (updateMutation.variables?.id ?? null)
+    : null;
 
   return (
     <div className="mx-auto max-w-6xl px-6 pb-12 pt-8">
@@ -65,13 +109,10 @@ export function ProductsDashboard() {
             Product Management
           </h1>
           <p className="mt-1.5 text-[0.95rem] text-slate-500">
-            Browse, search, and filter the catalog
+            Manage your catalog with search, filters, and forms
           </p>
         </div>
-        <Button
-          variant="primary"
-          onClick={() => showToast('Create form coming next')}
-        >
+        <Button variant="primary" onClick={openCreate}>
           + Add product
         </Button>
       </header>
@@ -105,6 +146,7 @@ export function ProductsDashboard() {
               onEdit={openEdit}
               onDelete={handleDelete}
               deletingId={deletingId}
+              updatingId={updatingId}
             />
             {data && data.total > 0 && (
               <Pagination
@@ -114,12 +156,27 @@ export function ProductsDashboard() {
                 pageSize={data.pageSize}
                 isLoading={isFetching}
                 itemLabel="products"
+
                 onPageChange={(page) => updateFilters({ page })}
               />
             )}
           </>
         )}
       </section>
+
+      {modalMode && (
+        <Modal
+          title={modalMode === 'edit' ? 'Edit product' : 'Add product'}
+          onClose={closeModal}
+        >
+          <ProductForm
+            product={editingProduct ?? undefined}
+            onSubmit={handleFormSubmit}
+            onCancel={closeModal}
+            serverError={formError}
+          />
+        </Modal>
+      )}
 
       {toast && (
         <div
