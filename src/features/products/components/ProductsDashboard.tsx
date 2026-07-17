@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { ErrorMessage } from '@/components/ui/ErrorMessage';
 import { Modal } from '@/components/ui/Modal';
+import { Pagination } from '@/components/ui/Pagination';
 import { useProductFilters } from '../hooks/useProductFilters';
 import {
   useCreateProductMutation,
@@ -13,18 +14,21 @@ import {
   useUpdateProductMutation,
 } from '../hooks/useProducts';
 import type { Product, ProductInput } from '../types';
-import { Pagination } from '@/components/ui/Pagination';
 import { ProductFilters } from './ProductFilters';
 import { ProductForm } from './ProductForm';
 import { ProductTable } from './ProductTable';
+import { VirtualizedProductList } from './VirtualizedProductList';
 
 type ModalMode = 'create' | 'edit' | null;
 
 export function ProductsDashboard() {
-  const { filters, updateFilters, resetFilters } = useProductFilters();
+  const { filters, updateFilters, resetFilters, viewMode, setViewMode } =
+    useProductFilters();
+
+  const isScrollMode = viewMode === 'scroll';
 
   const { data, isLoading, isFetching, isError, error, refetch } =
-    useProductsQuery(filters);
+    useProductsQuery(filters, { enabled: !isScrollMode });
 
   const createMutation = useCreateProductMutation();
   const updateMutation = useUpdateProductMutation();
@@ -103,6 +107,13 @@ export function ProductsDashboard() {
     ? (updateMutation.variables?.id ?? null)
     : null;
 
+  const listFilters = {
+    search: filters.search,
+    status: filters.status,
+    category: filters.category,
+    pageSize: filters.pageSize,
+  };
+
   return (
     <div className="mx-auto max-w-6xl px-6 pb-12 pt-8">
       <header className="mb-6 flex flex-wrap items-start justify-between gap-4">
@@ -132,7 +143,38 @@ export function ProductsDashboard() {
       </section>
 
       <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-        {isError ? (
+        <div
+          className="mb-4 flex gap-1.5"
+          role="group"
+          aria-label="List view mode"
+        >
+          <Button
+            size="sm"
+            variant={!isScrollMode ? 'primary' : 'ghost'}
+            aria-pressed={!isScrollMode}
+            onClick={() => setViewMode('table')}
+          >
+            Pagination
+          </Button>
+          <Button
+            size="sm"
+            variant={isScrollMode ? 'primary' : 'ghost'}
+            aria-pressed={isScrollMode}
+            onClick={() => setViewMode('scroll')}
+          >
+            Infinite scroll
+          </Button>
+        </div>
+
+        {isScrollMode ? (
+          <VirtualizedProductList
+            filters={listFilters}
+            onEdit={openEdit}
+            onDelete={requestDelete}
+            deletingId={deletingId}
+            updatingId={updatingId}
+          />
+        ) : isError ? (
           <ErrorMessage
             message={
               error instanceof Error ? error.message : 'Failed to load products'
@@ -158,7 +200,6 @@ export function ProductsDashboard() {
                 pageSize={data.pageSize}
                 isLoading={isFetching}
                 itemLabel="products"
-
                 onPageChange={(page) => updateFilters({ page })}
               />
             )}
