@@ -9,4 +9,6 @@ export const productKeys = {
   infiniteLists: () => [...productKeys.all, 'infinite'] as const,
   infiniteList: (filters: ProductListFilters) =>
     [...productKeys.infiniteLists(), filters] as const,
+  skuUnique: (sku: string, excludeId?: string) =>
+    [...productKeys.all, 'sku-unique', sku, excludeId ?? null] as const,
 };

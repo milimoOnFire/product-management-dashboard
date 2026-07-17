@@ -45,7 +45,7 @@ Product stuff stays under `features/products`. Shared UI and helpers sit outside
 
 **Large lists** — server paginates; the table never loads 10k rows. Infinite mode uses `@tanstack/react-virtual`. Search is debounced and aborted; the next page is prefetched after a successful fetch.
 
-**Zod shared client/server** — same rules for the form and POST/PATCH. Electronics requires weight > 0; SKU uniqueness is checked async against `/api/products/check-sku`.
+**Zod shared client/server** — same rules for the form and POST/PATCH. Electronics requires weight > 0; SKU uniqueness is checked async on submit via `/api/products/check-sku`.
 
 The mock store adds a bit of latency and occasional mutation failures so loading/error/rollback paths are easy to see locally.
 

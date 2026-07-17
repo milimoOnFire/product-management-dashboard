@@ -3,6 +3,7 @@
 import { useEffect } from 'react';
 import {
   useInfiniteQuery,
+  useIsFetching,
   useMutation,
   useQuery,
   useQueryClient,
@@ -211,14 +212,28 @@ export function useDeleteProductMutation() {
   });
 }
 
-export async function validateSkuUnique(
-  sku: string,
-  excludeId?: string,
-): Promise<string | true> {
-  const trimmed = sku.trim();
-  if (!trimmed) return 'SKU is required';
-  const isUnique = await checkSkuUnique(trimmed, excludeId);
-  return isUnique ? true : 'This SKU is already in use';
+export function useSkuValidation() {
+  const queryClient = useQueryClient();
+  const isCheckingSku =
+    useIsFetching({ queryKey: [...productKeys.all, 'sku-unique'] }) > 0;
+
+  async function validateSku(
+    sku: string,
+    excludeId?: string,
+  ): Promise<string | true> {
+    const trimmed = sku.trim();
+    if (!trimmed) return 'SKU is required';
+
+    const unique = await queryClient.fetchQuery({
+      queryKey: productKeys.skuUnique(trimmed, excludeId),
+      queryFn: () => checkSkuUnique(trimmed, excludeId),
+      staleTime: 30_000,
+    });
+
+    return unique ? true : 'This SKU is already in use';
+  }
+
+  return { validateSku, isCheckingSku };
 }
 
 export type { Product };

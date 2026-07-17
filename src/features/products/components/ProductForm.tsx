@@ -1,7 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { useForm } from 'react-hook-form';
+import { useForm, type Resolver } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Button } from '@/components/ui/Button';
 import {
@@ -10,8 +9,7 @@ import {
   LABEL_CLASS,
 } from '@/components/ui/fieldStyles';
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner';
-import { useDebounce } from '@/lib/useDebounce';
-import { validateSkuUnique } from '../hooks/useProducts';
+import { useSkuValidation } from '../hooks/useProducts';
 import {
   productFormSchema,
   type ProductFormOutput,
@@ -27,6 +25,8 @@ interface ProductFormProps {
   serverError?: string | null;
 }
 
+const zodValidate = zodResolver(productFormSchema);
+
 function FieldError({ message }: { message?: string }) {
   if (!message) return null;
   return <span className="mt-1 block text-xs text-red-600">{message}</span>;
@@ -39,18 +39,41 @@ export function ProductForm({
   serverError,
 }: ProductFormProps) {
   const isEditing = Boolean(product);
+  const { validateSku, isCheckingSku } = useSkuValidation();
+
+  const resolver: Resolver<ProductFormValues, unknown, ProductFormOutput> =
+    async (values, context, options) => {
+      const trimmed = String(values.sku ?? '').trim();
+      const canCheckUnique =
+        trimmed.length >= 3 && /^[A-Za-z0-9-]+$/.test(trimmed);
+      const isFullValidation =
+        !options.names || options.names.length !== 1;
+
+      const [zodResult, skuResult] = await Promise.all([
+        zodValidate(values, context, options),
+        canCheckUnique && isFullValidation
+          ? validateSku(trimmed, product?.id)
+          : Promise.resolve(true as const),
+      ]);
+
+      if (skuResult === true) return zodResult;
+
+      return {
+        values: {} as never,
+        errors: {
+          ...zodResult.errors,
+          sku: { type: 'async', message: skuResult },
+        },
+      };
+    };
 
   const {
     register,
     handleSubmit,
     watch,
-    trigger,
-    setError,
-    clearErrors,
-    getFieldState,
     formState: { errors, isSubmitting },
   } = useForm<ProductFormValues, unknown, ProductFormOutput>({
-    resolver: zodResolver(productFormSchema),
+    resolver,
     mode: 'onTouched',
     defaultValues: product
       ? {
@@ -76,55 +99,9 @@ export function ProductForm({
   });
 
   const category = watch('category');
-  const sku = watch('sku');
-  const debouncedSku = useDebounce(sku, 500);
-  const [isCheckingSku, setIsCheckingSku] = useState(false);
+  const busy = isSubmitting || isCheckingSku;
 
-  useEffect(() => {
-    trigger('weight');
-  }, [category, trigger]);
-
-  useEffect(() => {
-    const trimmed = debouncedSku.trim();
-
-    if (!trimmed || trimmed.length < 3) {
-      setIsCheckingSku(false);
-      return;
-    }
-
-    let cancelled = false;
-    setIsCheckingSku(true);
-
-    validateSkuUnique(trimmed, product?.id)
-      .then((result) => {
-        if (cancelled) return;
-        if (result !== true) {
-          setError('sku', { type: 'async', message: result });
-          return;
-        }
-        const { error } = getFieldState('sku');
-        if (error?.type === 'async') {
-          clearErrors('sku');
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setIsCheckingSku(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [debouncedSku, product?.id, setError, clearErrors, getFieldState]);
-
-  const submitHandler = handleSubmit(async (values) => {
-    const skuResult = await validateSkuUnique(values.sku, product?.id);
-    if (skuResult !== true) {
-      setError('sku', { type: 'async', message: skuResult });
-      return;
-    }
-
-    await onSubmit(values);
-  });
+  const submitHandler = handleSubmit((values) => onSubmit(values));
 
   const fieldClass = (hasError: boolean) =>
     `${INPUT_CLASS} ${hasError ? INPUT_ERROR_CLASS : ''}`;
@@ -152,7 +129,7 @@ export function ProductForm({
             aria-invalid={Boolean(errors.sku)}
           />
           <FieldError message={errors.sku?.message} />
-          {isCheckingSku && sku && (
+          {isCheckingSku && (
             <span className="mt-1 block">
               <LoadingSpinner label="Checking SKU..." size="sm" />
             </span>
@@ -248,7 +225,7 @@ export function ProductForm({
             step="0.01"
             min="0"
             className={fieldClass(Boolean(errors.weight))}
-            {...register('weight')}
+            {...register('weight', { deps: ['category'] })}
             aria-invalid={Boolean(errors.weight)}
           />
           <FieldError message={errors.weight?.message} />
@@ -277,19 +254,17 @@ export function ProductForm({
       </div>
 
       <div className="mt-6 flex justify-end gap-2">
-        <Button onClick={onCancel} disabled={isSubmitting}>
+        <Button onClick={onCancel} disabled={busy}>
           Cancel
         </Button>
-        <Button
-          type="submit"
-          variant="primary"
-          disabled={isSubmitting || isCheckingSku}
-        >
-          {isSubmitting
-            ? 'Saving...'
-            : isEditing
-              ? 'Save changes'
-              : 'Add product'}
+        <Button type="submit" variant="primary" disabled={busy}>
+          {isCheckingSku
+            ? 'Checking SKU...'
+            : isSubmitting
+              ? 'Saving...'
+              : isEditing
+                ? 'Save changes'
+                : 'Add product'}
         </Button>
       </div>
     </form>
